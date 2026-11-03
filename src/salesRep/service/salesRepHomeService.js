@@ -50,8 +50,16 @@ class SalesRepHomeService {
             salesRepHomeModel.salesRepCurrentMonthPaymentCollected(request),//3
             salesRepHomeModel.salesRepPrimaryShopCurrentMonthPaymentCollected(request),
 
-            salesRepHomeModel.homeTopOrderProducts(request),//4
-            salesRepHomeModel.salesRepNotificationCountDao(request)//5
+            // Index 8 held the top-sellers aggregate, removed along with the rest of
+            // Top Sellers: the dashboard shows only Focus Products now. It was by far
+            // the most expensive query here, accounting for ~930ms of a 938ms
+            // response. Left as a placeholder purely so the result[] indices used
+            // below keep their meaning.
+            Promise.resolve({ error: false, data: [] }),
+            salesRepHomeModel.salesRepNotificationCountDao(request),//5
+            // appended rather than slotted in beside the other products query, so
+            // the result[] indices above keep their meaning
+            salesRepHomeModel.homeFocusProducts(request)//10
           ])
             .then(result => {
               // console.log(profile.data[0])
@@ -112,7 +120,10 @@ class SalesRepHomeService {
               response.totalAmount = totalAmountObject
               response.noOfPayments = paymentObject
               response.paymentCollected = collectObject
-              response.topProducts = result[8].data
+              response.focusProducts = result[10].data
+              // Greeting banner needs the rep's own name; the profile row is already
+              // loaded above, so this costs nothing extra.
+              response.repName = profile.data[0].name
               callback(response)
             })
             .catch(error => {
@@ -130,29 +141,6 @@ class SalesRepHomeService {
         response.message = STRINGS.oopsErrorMessage
         callback(response)
       }
-    }
-
-    this.viewTopProducts = async (request, callback) => {
-      try {
-        var response = {}
-        request.limit = 25
-        var totalProduct = await salesRepHomeModel.homeTopOrderProducts(request)
-        if (totalProduct.error) {
-          response.error = true
-          response.statusCode = STRINGS.successStatusCode
-          response.message = STRINGS.commanErrorString
-        } else {
-          response.error = false
-          response.statusCode = STRINGS.successStatusCode
-          response.message = STRINGS.SuccessString
-          response.products = totalProduct.data
-        }
-      } catch (e) {
-        response.error = true
-        response.statusCode = STRINGS.errorStatusCode
-        response.message = STRINGS.oopsErrorMessage
-      }
-      callback(response)
     }
 
     this.salesRepNotificationService = async (request, callback) => {

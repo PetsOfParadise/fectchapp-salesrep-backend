@@ -314,55 +314,77 @@ this.salesRepPrimaryShopCurrentMonthPaymentCollected = function (req) {
     })
   }
 
-  this.homeTopOrderProducts = function (data) {
+  // Focus Products for the dashboard: the curated list a sales manager wants reps
+  // pushing, maintained from the admin panel's "Focus Products" page.
+  //
+  // This reads focusProducts, its own table. It briefly read featureProducts - the
+  // shop-owner app's customer-facing carousel - which conflated two different
+  // things: that list is merchandising for shoppers, this one is a directive for
+  // reps, and they are curated by different people for different reasons.
+  //
+  // Deliberately lighter than the fetchApp's product queries, which join
+  // productCatalog, disCountDetails and productInventory to price each item for a
+  // specific shop. The dashboard shows a name, an image and a label, so those
+  // joins would be cost for nothing.
+  this.homeFocusProducts = function (data) {
     var response = {}
-    let salesRepId = data.auth.id
-    var month = data.month == undefined ? new Date().getMonth() + 1 : data.month;
-    var year = data.year == undefined ? new Date().getFullYear() : data.year;
-    return new Promise(function (resolve, reject) {
-      knex.db('orderItems')
-        .select('productId', 'productName', 'users.salesRepIds', 'productCode', knex.db.raw('COUNT(orderId) as orders'))
-        .innerJoin('products', 'orderItems.productId', '=', 'products.id')
-        .innerJoin('users', 'orderItems.cartShopId', '=', 'users.id')
-        .innerJoin('orders', 'orderItems.orderId', '=', 'orders.id')
+    return new Promise(function (resolve) {
+      knex.db('focusProducts')
+        .select('products.id as productId', 'products.productName',
+          'products.productCode', 'products.productImage',
+          // the card's second line: the admin's note when they wrote one, else the
+          // product's subcategory, so the line is never blank and needs no typing
+          knex.db.raw("COALESCE(NULLIF(TRIM(focusProducts.note), ''), subCategory.subCategoryName, '') as title"))
+        .innerJoin('products', 'products.id', '=', 'focusProducts.productId')
+        .leftJoin('subCategory', 'subCategory.id', '=', 'products.subcategoryId')
         .where({
-          'users.outletId': data.auth.outletId,
-          // 'users.salesRepIds': data.auth.id
+          'focusProducts.outletId': data.auth.outletId,
+          'focusProducts.activeStatus': 1,
+          'products.activeStatus': 1,
+          'products.deleteProduct': 0
         })
-        .whereIn('orders.orderStatus', ['PACKAGED', 'SHIPPED', 'PAID', 'DELIVERED'])
-        .whereRaw(`JSON_CONTAINS(users.salesRepIds,'${salesRepId}')`)
-        .where('orderCost', '!=', 0)
-        .groupBy('orderItems.productId')
-        .sum('orderItems.quantity as totalQuantity')
-        .orderBy('totalQuantity', 'desc')
-        .distinct('products.id', 'productCode')
-        .limit(data.limit)
-        .modify(function (queryBuilder) {
-          if (data.type === 'MONTH') {
-            // A half-open range, not Month()/YEAR() on the column. Wrapping createdAt
-            // in a function made the filter unusable by any index, so MySQL scanned
-            // every order, pulled all ~23 order items for each, and only then threw
-            // away everything outside the month - 770k rows examined for a handful of
-            // results, and 931ms of a 938ms dashboard request. As a range it can be
-            // driven by an index on createdAt instead.
-            const monthStart = `${year}-${String(month).padStart(2, '0')}-01 00:00:00`
-            queryBuilder.where('orderItems.createdAt', '>=', monthStart)
-            queryBuilder.whereRaw('orderItems.createdAt < DATE_ADD(?, INTERVAL 1 MONTH)', [monthStart])
-
-          } else {
-            queryBuilder.whereRaw('week(orderItems.createdAt) = ?', [knex.db.raw('week(now())')])
-            queryBuilder.whereRaw('YEAR(orderItems.createdAt) = ?', [year])
-          }
+        // salesRepId is optional targeting: a row with NULL is for every rep in the
+        // outlet, a row naming this rep is for them alone. Nothing writes it yet -
+        // the admin form has no per-rep field - but honouring it here means turning
+        // that on later needs no query change.
+        .where(function () {
+          this.whereNull('focusProducts.salesRepId')
+            .orWhere('focusProducts.salesRepId', data.auth.id)
+        })
+        // Campaign window. Either bound may be null, meaning open-ended; a push with
+        // an endDate in the past drops off on its own rather than waiting for
+        // someone to deactivate it by hand.
+        .where(function () {
+          this.whereNull('focusProducts.startDate')
+            .orWhereRaw('focusProducts.startDate <= CURDATE()')
+        })
+        .where(function () {
+          this.whereNull('focusProducts.endDate')
+            .orWhereRaw('focusProducts.endDate >= CURDATE()')
+        })
+        // Products with no usable image sort last: the column sometimes holds
+        // ".../europet_images/-", which 404s, and leading with placeholders makes
+        // the row look broken. Then the admin's priority, then newest first.
+        .orderByRaw("CASE WHEN products.productImage IS NULL OR products.productImage = '' " +
+          "OR products.productImage LIKE '%/-' OR products.productImage LIKE '%/' THEN 1 ELSE 0 END")
+        .orderBy('focusProducts.priority', 'desc')
+        .orderBy('focusProducts.id', 'desc')
+        // The dashboard row shows the first 10; the "See more" screen passes
+        // noLimit to get the full list.
+        .modify(function (query) {
+          if (!data.noLimit) query.limit(10)
         })
         .then((result) => {
-          console.log(result)
           response.error = false
           response.data = result
-          resolve(response)
         })
         .catch((error) => {
-          console.log("homeTopOrderProducts", error)
-          reject(error)
+          console.log("homeFocusProducts", error)
+          response.error = true
+          response.data = []
+        })
+        .finally(() => {
+          resolve(response)
         })
     })
   }
@@ -458,8 +480,6 @@ this.salesRepPrimaryShopCurrentMonthPaymentCollected = function (req) {
   }
 
 
-
-      
  }
 }
 

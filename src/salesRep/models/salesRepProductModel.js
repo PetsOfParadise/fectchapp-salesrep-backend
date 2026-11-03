@@ -29,6 +29,55 @@ class SalesRepProductModel {
         }
 
 
+        // Admin-panel banners, the same appAnnouncements rows the shop-owner app
+        // reads - publishing one in the admin panel reaches both apps. Live rows only,
+        // in the order the admin arranged them. Resolves empty on failure so a broken
+        // banner never takes the product page down.
+        this.activeAnnouncementsModel = function () {
+            var response = {}
+            return new Promise(function (resolve) {
+                knex.db('appAnnouncements')
+                    .select('id', 'announcementTitle', 'announcementMedia', 'mediaType', 'redirectLink')
+                    .where('status', 1)
+                    .orderBy('sortOrder', 'asc')
+                    .orderBy('id', 'desc')
+                    .then((result) => {
+                        response.error = false
+                        response.data = result
+                    })
+                    .catch((error) => {
+                        console.log('activeAnnouncementsModel', error)
+                        response.error = true
+                        response.data = []
+                    })
+                    .finally(() => {
+                        resolve(response)
+                    })
+            })
+        }
+
+        // Heading above the carousel, editable from the admin panel.
+        this.announcementHeadingModel = function () {
+            var response = {}
+            return new Promise(function (resolve) {
+                knex.db('appSettings')
+                    .select('announcementHeading')
+                    .first()
+                    .then((result) => {
+                        response.error = false
+                        response.data = result && result.announcementHeading ? result.announcementHeading : 'Announcements'
+                    })
+                    .catch((error) => {
+                        console.log('announcementHeadingModel', error)
+                        response.error = true
+                        response.data = 'Announcements'
+                    })
+                    .finally(() => {
+                        resolve(response)
+                    })
+            })
+        }
+
         this.featureBannerModel = function (data) {
             var response = {}
             return new Promise(function (resolve, reject) {

@@ -46,7 +46,12 @@ class SalesRepHomeService {
                         salesRepProductModel.featureBannerModel(request),
                         salesRepNewArrivalService(shops.data),
                         exploreListService(shops.data),
-                        salesRepCartDetails(shops.data)
+                        salesRepCartDetails(shops.data),
+
+                        // 5 and 6: admin-managed banners, same rows the shop-owner app
+                        // shows on its product home.
+                        salesRepProductModel.activeAnnouncementsModel(),
+                        salesRepProductModel.announcementHeadingModel()
                     ])
                         .then(result => {
 
@@ -62,6 +67,8 @@ class SalesRepHomeService {
                             response.featureProducts = result[1].data
                             response.newArrivals = result[2].data
                             response.exploreProducts = result[3].exploreList
+                            response.announcements = result[5].data
+                            response.announcementHeading = result[6].data
                             callback(response)
                         })
                         .catch(error => {
@@ -100,7 +107,19 @@ class SalesRepHomeService {
                     return callback(response)
                 }
 
-                var productResponse = await salesRepProductModel.getBoughtProductsSalesRepShopOwnerModel(getOneProfileModel.data[0].id)
+                // Unknown shop (e.g. the app sent -1): nothing to recommend, not an error.
+                if (!getOneProfileModel.data || getOneProfileModel.data.length === 0) {
+                    response.error = false
+                    response.statusCode = STRINGS.successStatusCode
+                    response.message = STRINGS.SuccessString
+                    response.isPriceVisible = request.auth.isPriceVisible
+                    response.productList = []
+                    return callback(response)
+                }
+
+                // The model filters on the shop's id, catalog, discount group and outlet, so it
+                // needs the whole profile row - passing only the id left the rest undefined.
+                var productResponse = await salesRepProductModel.getBoughtProductsSalesRepShopOwnerModel(getOneProfileModel.data[0])
                 // console.log(productResponse)
                 if (productResponse.error) {
                     response.error = true

@@ -2,6 +2,13 @@
 
 import knex from './../../../config/db.config'
 
+// Credit period runs from the packaged date (when the bill is made). For orders placed on/after
+// this date use packageDate (shippedDate, then orderDate, if it is missing). Older orders keep the
+// original shippedDate behaviour so nothing changes on deploy.
+// Set this to the deploy date (keep in sync with salesRep/models/salesRepProductModel.js).
+const CREDIT_DUE_FALLBACK_FROM = '2026-12-11'
+const CREDIT_DUE_BASE_DATE = `CASE WHEN orders.orderDate >= '${CREDIT_DUE_FALLBACK_FROM}' THEN COALESCE(orders.packageDate, orders.shippedDate, orders.orderDate) ELSE orders.shippedDate END`
+
 class UserProductsModel {
   constructor() {
 
@@ -3095,7 +3102,7 @@ class UserProductsModel {
       return new Promise(function (resolve) {
         knex.db('orders')
           .select('orders.id', 'bookingId', 'orders.orderStatus', 'orders.ownerId', 'orders.shippedDate',
-            'ow.creditPeriod', knex.db.raw('DATE_FORMAT(shippedDate + INTERVAL ow.creditPeriod DAY, "%d/%m/%Y") as dueDate, DATE_FORMAT(shippedDate, "%d/%m/%Y") AS shippedDate'),
+            'ow.creditPeriod', knex.db.raw(`DATE_FORMAT((${CREDIT_DUE_BASE_DATE}) + INTERVAL ow.creditPeriod DAY, "%d/%m/%Y") as dueDate, DATE_FORMAT(shippedDate, "%d/%m/%Y") AS shippedDate`),
             knex.db.raw('SUM(totalAmount + totalGST - referralDiscount) as totalAmount'), 'paidAmount', 'balanceAmount')
           .innerJoin('paymentTypes', 'orders.paymentId', '=', 'paymentTypes.id')
           .leftJoin('users as au', 'orders.cartUserId', '=', 'au.id')
@@ -3103,7 +3110,7 @@ class UserProductsModel {
           .whereIn('orders.orderStatus', ['SHIPPED', 'DELIVERED', 'PAID'])
           .where('orders.cartUserId', data)
           .andWhere('orders.balanceAmount', '!=', 0)
-          .orderBy('orders.shippedDate', 'asc')
+          .orderByRaw(`(${CREDIT_DUE_BASE_DATE}) asc`)
           .groupBy('orders.id')
           .limit(1)
           .then((result) => {
